@@ -3,6 +3,7 @@ salida/
 salida_changepoint/
 salida_dtw/
 salida_etapa3/
+salida_etapa4/
 etapa2/salida*/
 
 # Datos originales: no se suben al repositorio
@@ -22,6 +23,11 @@ __pycache__/
 *.out
 *.toc
 *.synctex.gz
+
+# Informes: se entregan por separado
 informe/
-informe/
-informe/
+informe_final/
+
+# PyInstaller
+build/
+dist/

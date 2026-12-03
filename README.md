@@ -7,13 +7,17 @@ Software de escritorio que identifica las fases del proceso de compostaje
 (mesófila, termófila, enfriamiento y maduración) a partir de la curva de
 temperatura de una pila.
 
-Se implementan y contrastan tres técnicas de análisis de series temporales:
+Se implementan y contrastan cuatro técnicas de análisis de series temporales:
 
 - **Detección de puntos de cambio**, que segmenta la curva en tramos con comportamiento homogéneo.
 - **Dynamic Time Warping (DTW)**, que compara la forma de la curva con ventanas de referencia de cada fase.
 - **Híbrido** (Etapa 3, técnica recomendada): los puntos de cambio proponen los tramos y DTW
   decide la fase de cada uno, respetando el orden del proceso y la regla térmica de 40 °C. El
   número de tramos se calcula en cada curva con la derivada discreta de la temperatura.
+- **KNN-DTW**: plantillas por fase (DBA) y KNN sobre fragmentos causales; clasifica con días pasados.
+
+Resultado final (Etapa 4, 28 curvas reales, validación dejando una curva fuera): el híbrido
+obtuvo F1 macro 0,81 y 4,3 días de error medio en el inicio de las fases.
 
 ## Estado del proyecto
 
@@ -22,7 +26,7 @@ Se implementan y contrastan tres técnicas de análisis de series temporales:
 | 1 | Definición del problema, objetivos y requerimientos | Entregada |
 | 2 | Diseño del software e implementación inicial (núcleo de análisis) | Entregada |
 | 3 | Enfoque híbrido, aplicación de escritorio, pruebas y validación preliminar | Entregada |
-| 4 | Validación final e informe | Pendiente |
+| 4 | Etiquetado de pilas de campo, validación final, reporte PDF, comparación de pilas e informe final | Entregada |
 
 ## Estructura del repositorio
 
@@ -36,16 +40,18 @@ Se implementan y contrastan tres técnicas de análisis de series temporales:
 │   ├── identificadores.py   IdentificadorFases y sus tres estrategias, ModeloFases
 │   ├── knn_dtw.py           Plantillas por fase y clasificador KNN-DTW causal
 │   ├── resultado.py         ResultadoFases
-│   ├── exportador.py        ExportadorReporte
+│   ├── exportador.py        ExportadorReporte (reporte PDF y CSV)
+│   ├── comparacion.py       Tabla de comparación de varias pilas
 │   └── compilacion.py       Carga de la compilación de datos del proyecto
 ├── app/                   Aplicación de escritorio (Vista y Controlador)
 │   ├── main.py
-│   ├── vista.py             VentanaPrincipal, GraficoFases
+│   ├── vista.py             VentanaPrincipal, GraficoFases, PanelComparacion
 │   └── controlador.py       ControladorPrincipal
 ├── experimentos/          Evaluación de técnicas, rendimiento y entrenamiento del modelo
 ├── tests/                 Pruebas unitarias, de integración y de regresión (pytest)
 ├── etapa2/                Scripts de la Etapa 2, sin cambios (línea base "antes")
-
+├── abrir_app.py           Abre la aplicación con doble clic o desde VS Code
+└── compostaje.spec        Configuración de PyInstaller para generar el ejecutable
 ```
 
 ## Instalación
@@ -64,7 +70,8 @@ repositorio**. Cópialo en la carpeta raíz del proyecto.
 ## Uso
 
 ```
-python experimentos/entrenar_modelo.py     # genera app/recursos/modelo_fases.npz (una vez)
+python experimentos/etiquetado_criterio.py  # etiquetas de las pilas de campo (una vez)
+python experimentos/entrenar_modelo.py      # genera app/recursos/modelo_fases.npz (una vez)
 python -m app.main                         # abre la aplicación
 python -m pytest                           # pruebas automáticas
 ```
@@ -73,20 +80,28 @@ Sin el modelo de fases, la aplicación funciona solo con la técnica de puntos d
 Acepta archivos CSV o XLSX con una columna de tiempo (fechas o días transcurridos) y una de
 temperatura en °C.
 
-### Resultados del informe
+### Resultados del informe final (Etapa 4)
 
-Cada script escribe sus tablas y figuras en `salida_etapa3/`:
+Ejecutar en este orden. Cada script escribe sus tablas y figuras en `salida_etapa4/`:
 
 | Script | Resultado | Tiempo aprox. |
 |---|---|---|
-| `experimentos/evaluar_tecnicas.py` | Comparación antes/después, coherencia y número de tramos | 3 min |
-| `experimentos/comparar_filtros.py` | Comparación de filtros de ruido | 15 min |
-| `experimentos/plantillas_adaptativas.py` | Subcurvas cortas frente a la ventana de 21 días | 5 min |
-| `experimentos/plantillas_modelo.py` | Plantilla modelo por fase y comparación con las 5 series | 1 min |
-| `experimentos/bootstrap_oob.py` | Validación bootstrap OOB (1.000 repeticiones) | 25 min |
-| `experimentos/validacion_campo.py` | Validación con anotaciones de campo (pilas 15 y 11) | 1 min |
-| `experimentos/rendimiento.py` | Pruebas de rendimiento y estrés | 3 min |
-| `experimentos/material_etiquetado.py` | PDF y planilla para que el co-guía etiquete las pilas | 1 min |
+| `experimentos/etiquetado_criterio.py` | Etiquetas de las pilas de campo con el criterio del co-guía (PDF y planilla para revisar) | 1 min |
+| `experimentos/comparar_etiquetado.py` | Software de la Etapa 3 frente al criterio, pila por pila | 2 min |
+| `experimentos/entrenar_modelo.py` | Modelo de la aplicación con las 28 curvas del conjunto oficial | 1 min |
+| `experimentos/evaluacion_final.py` | Técnicas × variantes (LOO), Etapa 3 vs 4 en campo, casos atípicos | 5 min |
+| `experimentos/detalle_por_curva.py` | Resultado LOO por curva y en las 5 series de referencia | 2 min |
+| `experimentos/bootstrap_final.py` | Bootstrap OOB con 28 curvas (admite `--inicio` y `--cantidad` para repartirlo; `--resumir` al final) | ~4 h |
+| `experimentos/rendimiento.py --salida salida_etapa4` | Rendimiento y estrés | 3 min |
+| `experimentos/figuras_metodologia.py` | Esquema del híbrido, fragmentos y particiones | 1 min |
+| `experimentos/capturas_app.py` | Capturas de la aplicación y del reporte PDF | 1 min |
+
+Si existe `salida_etapa4/etiquetado/Etiquetado_revisado.xlsx` (la planilla de etiquetado
+revisada), sus decisiones (OK, Corregir con días corregidos, Dudosa) reemplazan la propuesta.
+
+Los scripts de la Etapa 3 (`evaluar_tecnicas.py`, `comparar_filtros.py`, `plantillas_*.py`,
+`bootstrap_oob.py`, `validacion_campo.py`, `material_etiquetado.py`) se conservan y escriben en
+`salida_etapa3/`.
 
 Para reproducir los resultados de la Etapa 2 (la prueba de regresión los compara con el paquete):
 
@@ -96,3 +111,13 @@ python preprocesamiento.py ../Compilacion_temperatura_compost.xlsx
 python changepoint.py
 python dtw_fases.py
 ```
+
+## Ejecutable para Windows
+
+```
+pip install pyinstaller
+pyinstaller compostaje.spec
+```
+
+El ejecutable queda en `dist/FasesCompostaje/FasesCompostaje.exe`. Antes, generar el modelo
+con `experimentos/entrenar_modelo.py`.
