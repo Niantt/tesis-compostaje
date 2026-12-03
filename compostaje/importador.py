@@ -65,6 +65,7 @@ class ImportadorDatos:
         temp = _a_numero(df.iloc[:, c_y])
         tiempo = df.iloc[:, c_t]
         dias = _a_numero(tiempo)
+        fecha_base = None
         if dias.notna().mean() < 0.5:                 # no son números: se interpretan como fechas
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
@@ -74,7 +75,8 @@ class ImportadorDatos:
                                         dayfirst=not iso)
             if fechas.notna().mean() < 0.5:
                 raise ErrorImportacion("No se reconoce la columna de tiempo (fechas o días).")
-            dias = (fechas - fechas.min()).dt.total_seconds() / 86400
+            fecha_base = fechas.min()
+            dias = (fechas - fecha_base).dt.total_seconds() / 86400
 
         ok = dias.notna() & temp.notna()
         descartadas = int((~ok).sum())
@@ -83,9 +85,10 @@ class ImportadorDatos:
         d = pd.DataFrame({"t": dias[ok].to_numpy(float), "y": temp[ok].to_numpy(float)})
         desordenado = bool((np.diff(d["t"]) < 0).any())
         d = d.sort_values("t", kind="stable")
-        return SerieTemperatura(nombre, d["t"] - d["t"].min(), d["y"],
-                                metadatos=dict(filas_descartadas=descartadas,
-                                               estaba_desordenada=desordenado))
+        meta = dict(filas_descartadas=descartadas, estaba_desordenada=desordenado)
+        if fecha_base is not None:          # fecha y hora de la primera medición válida (día 0)
+            meta["fecha_inicio"] = fecha_base + pd.Timedelta(days=float(d["t"].min()))
+        return SerieTemperatura(nombre, d["t"] - d["t"].min(), d["y"], metadatos=meta)
 
 
 def _a_numero(col: pd.Series) -> pd.Series:

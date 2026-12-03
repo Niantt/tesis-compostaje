@@ -9,3 +9,4 @@ from .preprocesador import Preprocesador, asignar_fases_referencia
 from .resultado import TRANSICIONES_VALIDAS, ResultadoFases
 from .serie import COLORES, FASES, SerieTemperatura
 from .validador import Aviso, ValidadorDatos
+from .comparacion import resumir, tabla_comparacion

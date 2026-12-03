@@ -241,7 +241,9 @@ def cargar_conjunto(ruta_xlsx, preprocesador=None):
         g = df[df.serie_id == sid]
         cruda = SerieTemperatura(sid, g["t_dias"].to_numpy(), g["temp_c"].to_numpy(),
                                  metadatos=dict(fuente=g["fuente"].iat[0],
-                                                tipo_registro=g["tipo_registro"].iat[0]))
+                                                tipo_registro=g["tipo_registro"].iat[0],
+                                                fecha_inicio=(g["fecha"].min() if "fecha" in g
+                                                              and g["fecha"].notna().any() else None)))
         s = pre.procesar(cruda)
         e = etiquetas[etiquetas.serie_id == sid]
         if len(e):

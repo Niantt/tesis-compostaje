@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 import numpy as np
+import pandas as pd
 
 FASES = ["Mesófila", "Termófila", "Enfriamiento", "Maduración"]
 COLORES = {"Mesófila": "#9ecae1", "Termófila": "#fc9272",
@@ -43,6 +44,22 @@ class SerieTemperatura:
         if len(self) < 2:
             return True
         return bool(np.all(np.abs(np.diff(self.tiempos) - periodo) < tol))
+
+    @property
+    def fecha_inicio(self):
+        """Fecha de la primera medición (día 0), si el registro traía fechas; si no, None."""
+        return self.metadatos.get("fecha_inicio")
+
+    def fecha_de_dia(self, dia):
+        """Fecha calendario de un día del registro, o None si el registro no traía fechas."""
+        if self.fecha_inicio is None or dia is None:
+            return None
+        return (pd.Timestamp(self.fecha_inicio) + pd.Timedelta(days=float(dia))).normalize()
+
+    def texto_dia(self, dia, formato="%d-%m-%Y") -> str:
+        """'16-04-2025 (día 12)' si hay fechas; si no, 'día 12'."""
+        f = self.fecha_de_dia(dia)
+        return f"{f.strftime(formato)} (día {int(dia)})" if f is not None else f"día {int(dia)}"
 
     @property
     def etiquetada(self) -> bool:

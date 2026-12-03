@@ -17,6 +17,12 @@ class Aviso:
     mensaje: str
 
 
+# Etapa 4: en las pilas que apenas superan los 40 °C, las técnicas igual asignan una
+# fase termófila (casos atípicos, informe final). Si menos de dos mediciones alcanzan
+# este valor, se avisa al usuario.
+UMBRAL_TERMOFILO_CLARO = 42.0
+
+
 class ValidadorDatos:
 
     def validar(self, serie: SerieTemperatura) -> list[Aviso]:
@@ -43,6 +49,12 @@ class ValidadorDatos:
                                                "filas sin tiempo o temperatura válidos."))
         if serie.metadatos.get("estaba_desordenada"):
             avisos.append(Aviso("advertencia", "Las mediciones no estaban en orden; se ordenaron por tiempo."))
+        if np.sum(y >= UMBRAL_TERMOFILO_CLARO) < 2:
+            avisos.append(Aviso("advertencia", f"Menos de dos mediciones alcanzan {UMBRAL_TERMOFILO_CLARO:.0f} °C "
+                                               f"(máx. {y.max():.1f} °C): la pila no supera "
+                                               "claramente los 40 °C y puede que no haya alcanzado la fase "
+                                               "termófila (revise la mezcla, la humedad o el tapado). "
+                                               "Interprete las fases identificadas con cautela."))
         if y[0] >= 40:
             avisos.append(Aviso("advertencia", "El registro comienza sobre 40 °C (ya en fase termófila); "
                                                "la fase mesófila no quedará registrada."))
