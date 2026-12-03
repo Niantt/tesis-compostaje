@@ -65,7 +65,7 @@ python -m pip install -r requirements.txt
 ## Datos
 
 Los scripts usan `Compilacion_temperatura_compost.xlsx`, que **no se incluye en el
-repositorio**. Cópialo en la carpeta raíz del proyecto.
+repositorio**.
 
 ## Uso
 
