@@ -5,12 +5,15 @@ import pandas as pd
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QHeaderView, QLabel, QListWidget,
-                               QListWidgetItem, QMainWindow, QMessageBox, QScrollArea,
-                               QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolBar,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import (QComboBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog,
+                               QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QScrollArea,
+                               QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
+                               QToolBar, QVBoxLayout, QWidget)
 
 from compostaje import COLORES, FASES
+from compostaje.manejos import TIPOS as TIPOS_MANEJO
 
 pg.setConfigOptions(antialias=True, background="w", foreground="k")
 TEXTO_SOBRE_COLOR = "#222222"   # texto oscuro sobre los colores claros de las fases
@@ -74,6 +77,52 @@ def sombrear_fases(plot_item, resultado):
     return regiones
 
 
+def icono_aviso(nivel):
+    return {"error": "⛔ ", "info": "ℹ "}.get(nivel, "⚠ ")
+
+
+class DialogoManejo(QDialog):
+    """Registrar un manejo de la pila: fecha (o día), tipo y una nota opcional."""
+
+    def __init__(self, parent, serie):
+        super().__init__(parent)
+        self.setWindowTitle("Registrar manejo")
+        self.serie = serie
+        forma = QFormLayout(self)
+        n = int(serie.tiempos.max())
+        if serie.fecha_inicio is not None:
+            inicio = serie.fecha_de_dia(0)
+            self.fecha = QDateEdit(QDate(inicio.year, inicio.month, inicio.day))
+            self.fecha.setCalendarPopup(True)
+            self.fecha.setDisplayFormat("dd-MM-yyyy")
+            fin = serie.fecha_de_dia(n)
+            self.fecha.setMinimumDate(QDate(inicio.year, inicio.month, inicio.day))
+            self.fecha.setMaximumDate(QDate(fin.year, fin.month, fin.day))
+            forma.addRow("Fecha", self.fecha)
+        else:
+            self.fecha = QSpinBox()
+            self.fecha.setRange(0, n)
+            forma.addRow("Día del proceso", self.fecha)
+        self.tipo = QComboBox()
+        self.tipo.addItems(TIPOS_MANEJO)
+        forma.addRow("Tipo", self.tipo)
+        self.nota = QLineEdit()
+        self.nota.setPlaceholderText("Opcional, p. ej., «se agregó poda»")
+        forma.addRow("Nota", self.nota)
+        botones = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        botones.accepted.connect(self.accept)
+        botones.rejected.connect(self.reject)
+        forma.addRow(botones)
+
+    def valores(self):
+        if isinstance(self.fecha, QDateEdit):
+            q = self.fecha.date()
+            dia = (pd.Timestamp(q.year(), q.month(), q.day()) - self.serie.fecha_de_dia(0)).days
+        else:
+            dia = self.fecha.value()
+        return int(dia), self.tipo.currentText(), self.nota.text().strip()
+
+
 def linea_40(plot_item):
     plot_item.addItem(pg.InfiniteLine(40, angle=0, pen=pg.mkPen("#888", style=Qt.DashLine),
                                       label="40 °C", labelOpts=dict(position=0.03, color="#666")))
@@ -90,6 +139,7 @@ class GraficoFases(pg.PlotWidget):
         self.showGrid(x=True, y=True, alpha=0.2)
         self.addLegend(offset=(-10, 10))
         self._regiones = []
+        self._lineas_manejo = []
         self.procesada = None
         self.resultado = None
         self.al_mover = None          # función que recibe el texto de la posición del mouse
@@ -112,6 +162,7 @@ class GraficoFases(pg.PlotWidget):
     def mostrar_curva(self, cruda, procesada):
         self.clear()
         self._regiones = []
+        self._lineas_manejo = []
         self.procesada, self.resultado = procesada, None
         self.eje_x.fijar_inicio(procesada.fecha_inicio)
         self.setLabel("bottom", etiqueta_eje_x(procesada))
@@ -122,6 +173,20 @@ class GraficoFases(pg.PlotWidget):
                   name="Curva suavizada")
         y = np.concatenate([cruda.temperaturas, procesada.temperaturas])
         limitar_vista(self.getPlotItem(), procesada.tiempos.max() + 1, y.min(), y.max())
+
+    def mostrar_manejos(self, manejos):
+        for linea in self._lineas_manejo:
+            self.removeItem(linea)
+        self._lineas_manejo = []
+        for m in manejos:
+            if m.tipo == "Anotación de campo":    # anotaciones: línea tenue sin rótulo (el texto va en la lista)
+                linea = pg.InfiniteLine(m.dia + 0.5, angle=90, pen=pg.mkPen("#7fa7d4", width=1, style=Qt.DotLine))
+            else:
+                linea = pg.InfiniteLine(m.dia + 0.5, angle=90,
+                                        pen=pg.mkPen("#2b6cb0", width=1.5, style=Qt.DashLine), label=m.tipo,
+                                        labelOpts=dict(position=0.95, color="#2b6cb0", rotateAxis=(1, 0)))
+            self.addItem(linea)
+            self._lineas_manejo.append(linea)
 
     def mostrar_fases(self, resultado):
         for r in self._regiones:
@@ -137,6 +202,7 @@ class PanelComparacion(QWidget):
                 ("Duración (días)", "dias"), ("T máx (°C)", "t_max"),
                 ("Días ≥ 40 °C", "dias_sobre_40"), ("Inicio termófila", "inicio_termófila"),
                 ("Días termófila", "dias_termófila"), ("Recalent.", "recalentamientos"),
+                ("55 °C × 3 d", "higienizacion_55"),
                 ("Inicio enfriam.", "inicio_enfriamiento"), ("Inicio maduración", "inicio_maduración"),
                 ("Fase actual", "fase_actual")]
 
@@ -204,7 +270,7 @@ class PanelComparacion(QWidget):
                 elif clave.startswith("inicio_"):          # fecha y día del proceso
                     fecha = fila.get("fecha_" + clave)
                     texto = f"{fecha} (día {int(v)})" if isinstance(fecha, str) else f"día {int(v)}"
-                elif clave in ("t_max", "fecha_inicio_registro", "pila", "fase_actual"):
+                elif isinstance(v, str) or clave == "t_max":
                     texto = str(v)
                 else:
                     texto = f"{int(v)}"
@@ -227,6 +293,8 @@ class VentanaPrincipal(QMainWindow):
     comparar = Signal(list, str)
     exportar_comparacion = Signal(str)
     tecnica_cambiada = Signal(str)
+    manejo_agregado = Signal(int, str, str)
+    manejo_quitado = Signal(int)
 
     def __init__(self, tecnicas):
         super().__init__()
@@ -249,6 +317,9 @@ class VentanaPrincipal(QMainWindow):
         self.accion_identificar.triggered.connect(
             lambda: self.identificar.emit(self.combo_tecnica.currentText()))
         barra.addAction(self.accion_identificar)
+        self.accion_manejo = QAction("Registrar manejo…", self)
+        self.accion_manejo.triggered.connect(self._registrar_manejo)
+        barra.addAction(self.accion_manejo)
         barra.addSeparator()
         self.accion_exportar = QAction("Exportar reporte…", self)
         self.accion_exportar.triggered.connect(self._elegir_destino)
@@ -290,6 +361,18 @@ class VentanaPrincipal(QMainWindow):
         self.tabla_tramos.verticalHeader().setVisible(False)
         self.tabla_tramos.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tabla_tramos.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.lbl_higienizacion = QLabel("—")
+        self.lbl_higienizacion.setWordWrap(True)
+        self.lbl_higienizacion.setToolTip("Norma de higienización: más de 55 °C durante al menos 3 días "
+                                          "seguidos. Se calcula sobre la curva diaria sin suavizar.")
+        self.lbl_proyeccion = QLabel("—")
+        self.lbl_proyeccion.setWordWrap(True)
+        self.lbl_proyeccion.setToolTip("Estimación según cuánto duraron las fases en las pilas etiquetadas. "
+                                       "Es solo una orientación: la variabilidad entre pilas es grande.")
+        self.lista_manejos = QListWidget()
+        self.lista_manejos.setMaximumHeight(80)
+        self.boton_quitar_manejo = QPushButton("Quitar manejo seleccionado")
+        self.boton_quitar_manejo.clicked.connect(self._quitar_manejo)
         self.lista_avisos = QListWidget()
         self.lista_avisos.setWordWrap(True)
         self.lista_avisos.setMaximumHeight(110)
@@ -300,12 +383,22 @@ class VentanaPrincipal(QMainWindow):
         capa.addWidget(self.tabla)
         capa.addWidget(QLabel("Registro de fases (cada tramo)"))
         capa.addWidget(self.tabla_tramos)
-        capa.addWidget(QLabel("Avisos de validación"))
+        capa.addWidget(QLabel("Higienización (más de 55 °C durante 3 días)"))
+        capa.addWidget(self.lbl_higienizacion)
+        capa.addWidget(QLabel("Proyección de la maduración (estimación)"))
+        capa.addWidget(self.lbl_proyeccion)
+        capa.addWidget(QLabel("Manejos registrados"))
+        capa.addWidget(self.lista_manejos)
+        capa.addWidget(self.boton_quitar_manejo)
+        capa.addWidget(QLabel("Avisos"))
         capa.addWidget(self.lista_avisos)
         self.grafico.al_mover = self.mostrar_estado
         division = QSplitter()
         division.addWidget(self.grafico)
-        division.addWidget(lateral)
+        lateral_desplazable = QScrollArea()          # el panel crece con los manejos y avisos
+        lateral_desplazable.setWidgetResizable(True)
+        lateral_desplazable.setWidget(lateral)
+        division.addWidget(lateral_desplazable)
         division.setSizes([790, 360])
 
         # --- pestaña 2: comparación ---
@@ -330,8 +423,29 @@ class VentanaPrincipal(QMainWindow):
                                               "Registros (*.csv *.xlsx *.xls)")
         return ruta
 
+    def _registrar_manejo(self):
+        if self.grafico.procesada is None:
+            return
+        dialogo = DialogoManejo(self, self.grafico.procesada)
+        if dialogo.exec():
+            self.manejo_agregado.emit(*dialogo.valores())
+
+    def _quitar_manejo(self):
+        fila = self.lista_manejos.currentRow()
+        if fila >= 0:
+            self.manejo_quitado.emit(fila)
+
+    def mostrar_manejos(self, manejos):
+        self.grafico.mostrar_manejos(manejos)
+        self.lista_manejos.clear()
+        for m in manejos:
+            self.lista_manejos.addItem(m.texto(self.grafico.procesada))
+        if not manejos:
+            self.lista_manejos.addItem("Ninguno. Use «Registrar manejo…» para agregar volteos, riegos, etc.")
+        self.boton_quitar_manejo.setEnabled(bool(manejos))
+
     def _elegir_varios(self):
-        rutas, _ = QFileDialog.getOpenFileNames(self, "Seleccione dos o más registros", "",
+        rutas, _ = QFileDialog.getOpenFileNames(self, "Seleccione registros (un Excel puede traer varias pilas)", "",
                                                 "Registros (*.csv *.xlsx *.xls)")
         if rutas:
             self.comparar.emit(rutas, self.combo_tecnica.currentText())
@@ -343,14 +457,15 @@ class VentanaPrincipal(QMainWindow):
             self.exportar.emit(ruta)
 
     def _elegir_destino_comparacion(self):
-        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar comparación", "comparacion.csv",
-                                              "CSV (*.csv)")
+        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar comparación", "comparacion.pdf",
+                                              "Reporte PDF (*.pdf);;Tabla CSV (*.csv)")
         if ruta:
             self.exportar_comparacion.emit(ruta)
 
     # --- actualizaciones que llama el controlador --------------------------
     def habilitar_acciones(self, serie: bool, resultado: bool):
         self.accion_identificar.setEnabled(serie)
+        self.accion_manejo.setEnabled(serie)
         self.accion_exportar.setEnabled(resultado)
 
     def mostrar_serie(self, cruda, procesada, avisos):
@@ -362,19 +477,41 @@ class VentanaPrincipal(QMainWindow):
         self.lbl_serie.setText(f"{cruda.nombre}\n{len(cruda)} mediciones · "
                                f"{procesada.duracion():.0f} días{periodo}")
         self.tabla_tramos.setRowCount(0)
+        self.lbl_higienizacion.setText("—")
+        self.lbl_higienizacion.setStyleSheet("")
+        self.lbl_proyeccion.setText("—")
         self.lbl_fase.setText("—")
         self.lbl_fase.setStyleSheet("")
         for i in range(len(FASES)):
             self.tabla.item(i, 1).setText("—")
         self.lista_avisos.clear()
         for a in avisos:
-            item = QListWidgetItem(("⛔ " if a.nivel == "error" else "⚠ ") + a.mensaje)
+            item = QListWidgetItem(icono_aviso(a.nivel) + a.mensaje)
             self.lista_avisos.addItem(item)
         if not avisos:
             self.lista_avisos.addItem("✓ Sin observaciones")
 
-    def mostrar_resultado(self, resultado, segundos):
+    def mostrar_resultado(self, resultado, segundos, indicadores=None, proyeccion=None, avisos_extra=()):
         self.grafico.mostrar_fases(resultado)
+        if proyeccion is not None:
+            self.lbl_proyeccion.setText(proyeccion.mensaje)
+        if indicadores is not None:
+            self.lbl_higienizacion.setText(indicadores.texto_higienizacion(self.grafico.procesada))
+            color = "#d9f0d3" if indicadores.higienizacion else "#fde0cf"
+            self.lbl_higienizacion.setStyleSheet(f"background:{color}; color:{TEXTO_SOBRE_COLOR}; "
+                                                 "border-radius:6px; padding:3px;")
+            # quitar los avisos de una identificación anterior y agregar los de esta
+            for i in reversed(range(self.lista_avisos.count())):
+                if self.lista_avisos.item(i).data(Qt.UserRole) == "fases":
+                    self.lista_avisos.takeItem(i)
+            nuevos = indicadores.avisos() + list(avisos_extra)
+            if nuevos and self.lista_avisos.count() == 1 and \
+                    self.lista_avisos.item(0).text().startswith("✓"):
+                self.lista_avisos.takeItem(0)
+            for a in nuevos:
+                item = QListWidgetItem(icono_aviso(a.nivel) + a.mensaje)
+                item.setData(Qt.UserRole, "fases")
+                self.lista_avisos.addItem(item)
         fase = resultado.fase_actual()
         self.lbl_fase.setText(fase)
         self.lbl_fase.setStyleSheet(f"background:{COLORES[fase]}; color:{TEXTO_SOBRE_COLOR}; "

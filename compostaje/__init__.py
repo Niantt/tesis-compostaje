@@ -10,3 +10,6 @@ from .resultado import TRANSICIONES_VALIDAS, ResultadoFases
 from .serie import COLORES, FASES, SerieTemperatura
 from .validador import Aviso, ValidadorDatos
 from .comparacion import resumir, tabla_comparacion
+from .indicadores import IndicadoresProceso, calcular as calcular_indicadores
+from . import manejos, proyeccion
+from .manejos import Manejo

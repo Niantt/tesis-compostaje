@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from .resultado import ResultadoFases
+from .indicadores import calcular as calcular_indicadores
 from .serie import FASES, SerieTemperatura
 
 
@@ -28,6 +29,9 @@ def resumir(serie: SerieTemperatura, resultado: ResultadoFases) -> dict:
         fila[f"fecha_inicio_{f.lower()}"] = (serie.fecha_de_dia(d).strftime("%d-%m-%Y")
                                              if d is not None and serie.fecha_inicio is not None else None)
     fila["recalentamientos"] = max(0, sum(1 for s in resultado.segmentos() if s[0] == "Termófila") - 1)
+    ind = calcular_indicadores(serie, resultado)
+    fila["higienizacion_55"] = "Sí" if ind.higienizacion else "No"
+    fila["arranque_tardio"] = "Sí" if ind.inicio_tardio else "No"
     fila["fase_actual"] = resultado.fase_actual()
     fila["coherente"] = resultado.es_coherente()
     return fila

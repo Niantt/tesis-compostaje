@@ -31,3 +31,4 @@ informe_final/
 # PyInstaller
 build/
 dist/
+app/recursos/*.json

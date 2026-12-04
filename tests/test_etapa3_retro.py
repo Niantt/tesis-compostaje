@@ -127,3 +127,76 @@ def test_reporte_pdf(tmp_path):
     ruta = tmp_path / "reporte.pdf"
     ex.exportar_pdf(serie, res, ruta, cruda=cruda)
     assert ruta.read_bytes()[:4] == b"%PDF" and ruta.stat().st_size > 5000
+
+
+def test_indicadores_higienizacion_e_inicio_tardio():
+    from compostaje import IdentificadorPuntosCambio, Preprocesador, calcular_indicadores
+    from compostaje.indicadores import rachas
+    assert rachas([False, True, True, False, True]) == [(1, 2), (4, 4)]
+    t = np.arange(60.0)
+    # pila que sube rápido y pasa ~8 días sobre 55 °C
+    rapida = Preprocesador().procesar(SerieTemperatura("r", t, 20 + 42 * np.exp(-((t - 8) / 6) ** 2)))
+    ind = calcular_indicadores(rapida, IdentificadorPuntosCambio().identificar(rapida))
+    assert ind.higienizacion and ind.racha_max_55 >= 3 and not ind.inicio_tardio
+    assert ind.texto_higienizacion().startswith("Sí")
+    # pila que tarda en partir y nunca llega a 55 °C
+    lenta = Preprocesador().procesar(SerieTemperatura("l", t, 20 + 28 * np.exp(-((t - 25) / 6) ** 2)))
+    ind = calcular_indicadores(lenta, IdentificadorPuntosCambio().identificar(lenta))
+    assert not ind.higienizacion and ind.texto_higienizacion() == "No: nunca supera 55 °C"
+    assert ind.inicio_tardio and "tardó en calentarse" in ind.avisos()[0].mensaje
+
+
+def test_manejos_guardar_leer_y_relacionar(tmp_path):
+    from compostaje import manejos
+    from compostaje.resultado import ResultadoFases
+    reg = tmp_path / "PILA_X.csv"
+    reg.write_text("dia;temp\n0;20\n", encoding="utf-8")
+    lista = [manejos.Manejo(20, "Volteo", "con pala"), manejos.Manejo(3, "Riego")]
+    destino = manejos.guardar(lista, reg)
+    assert destino.name == "PILA_X_manejos.csv"
+    leidos = manejos.leer(reg)
+    assert [m.dia for m in leidos] == [3, 20] and leidos[1].nota == "con pala"
+    fases = ["Mesófila"] * 3 + ["Termófila"] * 7 + ["Enfriamiento"] * 12 + ["Termófila"] * 4 + ["Maduración"] * 4
+    res = ResultadoFases("x", np.array(fases, dtype=object), np.arange(len(fases)))
+    assert manejos.recalentamientos(res) == [22]
+    avisos = manejos.relacionar(leidos, res)
+    assert len(avisos) == 1 and "volteo" in avisos[0].mensaje and avisos[0].nivel == "info"
+
+
+def test_importar_notas_y_varias_pilas(tmp_path):
+    from compostaje import ImportadorDatos, manejos
+    ruta = tmp_path / "p.csv"
+    ruta.write_text("Fecha;Temperatura;Observación\n01-04-2025;20;\n03-04-2025;45;Volteo\n05-04-2025;50;\n",
+                    encoding="utf-8")
+    s = ImportadorDatos().leer(ruta)
+    notas = manejos.desde_notas(s)
+    assert len(notas) == 1 and notas[0].dia == 2 and notas[0].nota == "Volteo"
+    varias = tmp_path / "varias.csv"
+    varias.write_text("Día;Pila A;Pila B\n0;20;21\n1;30;35\n2;45;50\n3;40;44\n", encoding="utf-8")
+    pilas = ImportadorDatos().leer_varias(varias)
+    assert [p.nombre for p in pilas] == ["Pila A", "Pila B"] and len(pilas[1]) == 4
+
+
+def test_proyeccion_maduracion():
+    from compostaje import proyeccion
+    from compostaje.resultado import ResultadoFases
+    dur = {"enfriamiento": [10, 20, 30, 40], "termofila_enfriamiento": [20, 30, 40, 50]}
+    fases = ["Mesófila"] * 2 + ["Termófila"] * 6 + ["Enfriamiento"] * 5
+    p = proyeccion.proyectar(ResultadoFases("x", np.array(fases, dtype=object), np.arange(13)), dur)
+    assert p.disponible and p.dia_mediana == 8 + 25           # inicio del enfriamiento + mediana
+    mad = ResultadoFases("x", np.array(fases + ["Maduración"] * 3, dtype=object), np.arange(16))
+    assert not proyeccion.proyectar(mad, dur).disponible
+
+
+def test_reporte_comparacion_pdf(tmp_path):
+    from compostaje import ExportadorReporte, IdentificadorPuntosCambio, Preprocesador, tabla_comparacion
+    t = np.arange(50.0)
+    elementos = []
+    for k in range(7):                                       # 7 pilas: dos páginas de gráficos
+        cruda = SerieTemperatura(f"p{k}", t, 20 + (35 + k) * np.exp(-((t - 8 - k) / 6) ** 2))
+        serie = Preprocesador().procesar(cruda)
+        elementos.append((cruda, serie, IdentificadorPuntosCambio().identificar(serie)))
+    resumen = tabla_comparacion([(p, r) for _, p, r in elementos])
+    ruta = tmp_path / "comp.pdf"
+    ExportadorReporte().exportar_comparacion_pdf(elementos, resumen, ruta, "Puntos de cambio")
+    assert ruta.read_bytes()[:4] == b"%PDF"

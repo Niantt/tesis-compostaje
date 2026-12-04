@@ -42,6 +42,9 @@ obtuvo F1 macro 0,81 y 4,3 días de error medio en el inicio de las fases.
 │   ├── resultado.py         ResultadoFases
 │   ├── exportador.py        ExportadorReporte (reporte PDF y CSV)
 │   ├── comparacion.py       Tabla de comparación de varias pilas
+│   ├── indicadores.py       Higienización (55 °C × 3 días) e inicio tardío de la termófila
+│   ├── manejos.py           Registro de manejos (volteo, riego...) y relación con recalentamientos
+│   ├── proyeccion.py        Proyección de la fecha de inicio de la maduración
 │   └── compilacion.py       Carga de la compilación de datos del proyecto
 ├── app/                   Aplicación de escritorio (Vista y Controlador)
 │   ├── main.py
@@ -71,12 +74,18 @@ repositorio**.
 
 ```
 python experimentos/etiquetado_criterio.py  # etiquetas de las pilas de campo (una vez)
-python experimentos/entrenar_modelo.py      # genera app/recursos/modelo_fases.npz (una vez)
+python experimentos/entrenar_modelo.py      # genera el modelo y las duraciones en app/recursos/ (una vez)
 python -m app.main                         # abre la aplicación
 python -m pytest                           # pruebas automáticas
 ```
 
 Sin el modelo de fases, la aplicación funciona solo con la técnica de puntos de cambio.
+
+Funciones de la aplicación: identificar las fases (híbrido, DTW o puntos de cambio), ver la
+fase actual y las fechas de cada tramo, saber si se cumplió la higienización (más de 55 °C
+durante 3 días), registrar manejos (se guardan en `<registro>_manejos.csv` junto al archivo),
+estimar cuándo comenzaría la maduración, comparar varias pilas (también desde un Excel con
+una pila por hoja o por columna) y exportar reportes en PDF o CSV.
 Acepta archivos CSV o XLSX con una columna de tiempo (fechas o días transcurridos) y una de
 temperatura en °C.
 
@@ -94,7 +103,8 @@ Ejecutar en este orden. Cada script escribe sus tablas y figuras en `salida_etap
 | `experimentos/bootstrap_final.py` | Bootstrap OOB con 28 curvas (admite `--inicio` y `--cantidad` para repartirlo; `--resumir` al final) | ~4 h |
 | `experimentos/rendimiento.py --salida salida_etapa4` | Rendimiento y estrés | 3 min |
 | `experimentos/figuras_metodologia.py` | Esquema del híbrido, fragmentos y particiones | 1 min |
-| `experimentos/capturas_app.py` | Capturas de la aplicación y del reporte PDF | 1 min |
+| `experimentos/validar_proyeccion.py` | Error de la proyección de la maduración (dejando una curva fuera) | 1 min |
+| `experimentos/capturas_app.py` | Capturas de la aplicación y de los reportes PDF | 1 min |
 
 Si existe `salida_etapa4/etiquetado/Etiquetado_revisado.xlsx` (la planilla de etiquetado
 revisada), sus decisiones (OK, Corregir con días corregidos, Dudosa) reemplazan la propuesta.
@@ -116,8 +126,8 @@ python dtw_fases.py
 
 ```
 pip install pyinstaller
-pyinstaller compostaje.spec
+python -m PyInstaller compostaje.spec
 ```
 
 El ejecutable queda en `dist/FasesCompostaje/FasesCompostaje.exe`. Antes, generar el modelo
-con `experimentos/entrenar_modelo.py`.
+y las duraciones con `experimentos/entrenar_modelo.py`.
